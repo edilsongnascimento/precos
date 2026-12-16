@@ -392,6 +392,7 @@ h1 {
 }
 
 .admin-form input,
+.admin-form textarea,
 .admin-search input {
   min-width: 0;
   min-height: 46px;
@@ -403,7 +404,12 @@ h1 {
   font: inherit;
 }
 
+.admin-form textarea {
+  resize: vertical;
+}
+
 .admin-form input:focus,
+.admin-form textarea:focus,
 .admin-search input:focus {
   border-color: #4169e1;
   outline: 3px solid rgb(65 105 225 / 13%);
@@ -488,6 +494,22 @@ h1 {
 
 .admin-import-preview .admin-muted {
   margin: 0;
+}
+
+.price-list-text-editor {
+  margin-top: 16px;
+}
+
+.price-list-preview {
+  margin-top: 16px;
+}
+
+.price-list-preview[hidden] {
+  display: none;
+}
+
+.price-list-preview > .admin-button {
+  margin-top: 12px;
 }
 
 .product-form h3,

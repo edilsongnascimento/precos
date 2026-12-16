@@ -6,6 +6,7 @@ const appShell = [
   './styles.css',
   './script.js',
   './admin.js',
+  './price-list-ocr.js',
   './pwa.js',
   './supabase-config.js',
   './manifest.webmanifest',

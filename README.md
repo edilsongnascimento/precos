@@ -64,6 +64,12 @@ No painel, selecione **Validar arquivo** e escolha um JSON no mesmo formato de [
 
 Depois de validar e conferir a prévia, confirme a importação. O campo `codigo` identifica o produto: códigos existentes têm nome, código de barras e preço atualizados; códigos novos são cadastrados. Produtos que não aparecem no arquivo permanecem no banco. O arquivo inteiro é enviado em uma única operação; se houver um erro, a operação é rejeitada sem aplicar parte da importação. A importação exige a restrição de código único criada por [`supabase-constraints.sql`](./supabase-constraints.sql).
 
+### Atualizar preços por foto
+
+No painel administrativo, use **Atualizar preços por foto** para fotografar ou selecionar uma imagem de uma lista impressa. Para obter uma associação confiável, a lista deve ter um código interno numérico ou código de barras e um único preço por linha. O OCR em português é executado no navegador; na primeira utilização, o navegador baixa a biblioteca e o modelo de idioma. A imagem não é enviada ao Supabase. O reconhecimento usa [Tesseract.js](https://github.com/naptha/tesseract.js), sob licença Apache 2.0.
+
+Revise o texto reconhecido, interprete a lista e confira a prévia. Somente produtos encontrados sem ambiguidade pelo código ou código de barras podem ser atualizados; códigos de barras associados a vários produtos e linhas com múltiplos preços são bloqueados. Linhas repetidas com o mesmo preço são unificadas. A ação final atualiza preços existentes e não cria nem exclui produtos. Para imagens nítidas, use boa iluminação e enquadre a lista inteira; confira os valores antes de confirmar.
+
 A leitura pela câmera requer HTTPS (ou `localhost`) e permissão de acesso à câmera. Usa a API nativa do navegador quando disponível e carrega o leitor ZXing como alternativa; essa alternativa precisa de conexão à internet. O leitor confirma que o mesmo código foi detectado de forma estável por pelo menos meio segundo e mostra o resultado para conferência. Toque em **Usar código** para pesquisar ou em **Ler novamente** para tentar outra vez. O ZXing é distribuído sob licença MIT: [@zxing/browser](https://github.com/zxing-js/browser).
 
 ## Publicar no GitHub Pages

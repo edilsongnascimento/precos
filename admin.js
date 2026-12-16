@@ -21,6 +21,16 @@ const importStatus = document.querySelector('#import-status');
 const importPreview = document.querySelector('#import-preview');
 const importSummary = document.querySelector('#import-summary');
 const confirmImportButton = document.querySelector('#confirm-import-button');
+const priceListPhotoForm = document.querySelector('#price-list-photo-form');
+const priceListPhotoInput = document.querySelector('#price-list-photo');
+const recognizePriceListButton = document.querySelector('#recognize-price-list-button');
+const priceListOcrStatus = document.querySelector('#price-list-ocr-status');
+const priceListOcrText = document.querySelector('#price-list-ocr-text');
+const interpretPriceListButton = document.querySelector('#interpret-price-list-button');
+const priceListPreview = document.querySelector('#price-list-preview');
+const priceListSummary = document.querySelector('#price-list-summary');
+const priceListPreviewRows = document.querySelector('#price-list-preview-rows');
+const confirmPriceListButton = document.querySelector('#confirm-price-list-button');
 const searchForm = document.querySelector('#search-form');
 const searchInput = document.querySelector('#product-search');
 const listStatus = document.querySelector('#list-status');
@@ -36,6 +46,8 @@ let currentPage = 0;
 let currentSearch = '';
 let totalProducts = 0;
 let pendingImport = null;
+let pendingPriceUpdates = [];
+let tesseractLibraryPromise = null;
 
 const getConfig = () => {
   const config = window.SUPABASE_CONFIG;
@@ -171,6 +183,118 @@ const parseImportProducts = (rows) => {
   });
 };
 
+const clearPriceListPreview = () => {
+  pendingPriceUpdates = [];
+  priceListPreview.hidden = true;
+  priceListSummary.textContent = '';
+  priceListPreviewRows.replaceChildren();
+  confirmPriceListButton.disabled = true;
+};
+
+const loadTesseract = () => {
+  if (window.Tesseract?.createWorker) {
+    return Promise.resolve(window.Tesseract);
+  }
+
+  if (!tesseractLibraryPromise) {
+    tesseractLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      script.integrity = 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
+      script.crossOrigin = 'anonymous';
+      script.referrerPolicy = 'no-referrer';
+      script.onload = () => {
+        if (!window.Tesseract?.createWorker) {
+          tesseractLibraryPromise = null;
+          reject(new Error('A biblioteca de reconhecimento não foi carregada corretamente.'));
+          return;
+        }
+        resolve(window.Tesseract);
+      };
+      script.onerror = () => {
+        script.remove();
+        tesseractLibraryPromise = null;
+        reject(new Error('Não foi possível carregar o OCR. Verifique a conexão e tente novamente.'));
+      };
+      document.head.append(script);
+    });
+  }
+
+  return tesseractLibraryPromise;
+};
+
+const fetchProductsByOcrIdentifiers = async (rows) => {
+  const identifiers = [...new Set(
+    rows.flatMap((row) => row.identifiers)
+      .filter((identifier) => /^[A-Za-z0-9_-]{3,100}$/.test(identifier))
+  )];
+  const products = [];
+
+  for (let index = 0; index < identifiers.length; index += 50) {
+    const batch = identifiers.slice(index, index + 50);
+    const quotedIdentifiers = batch.map((identifier) => `"${identifier}"`).join(',');
+    const barcodeIdentifiers = batch.filter((identifier) => /^\d{8,14}$/.test(identifier));
+    const endpoint = new URL(`${getConfig().url}/rest/v1/produtos`);
+    endpoint.searchParams.set('select', '"Nome",codigo,codigo_barras,preco');
+    endpoint.searchParams.set('limit', '1000');
+    if (barcodeIdentifiers.length) {
+      const quotedBarcodes = barcodeIdentifiers.map((identifier) => `"${identifier}"`).join(',');
+      endpoint.searchParams.set(
+        'or',
+        `(codigo.in.(${quotedIdentifiers}),codigo_barras.in.(${quotedBarcodes}))`
+      );
+    } else {
+      endpoint.searchParams.set('codigo', `in.(${quotedIdentifiers})`);
+    }
+
+    const response = await apiRequest(endpoint.pathname + endpoint.search);
+    const data = await response.json();
+    if (!Array.isArray(data)) {
+      throw new Error('A resposta do Supabase não contém uma lista de produtos.');
+    }
+    products.push(...data);
+  }
+
+  return products;
+};
+
+const renderPriceListPreview = (rows) => {
+  priceListPreviewRows.replaceChildren();
+  rows.forEach((item) => {
+    const row = document.createElement('tr');
+    const values = [
+      item.sourceText,
+      item.identifiers.join(' / ') || '—',
+      item.product?.Nome || '—',
+      item.product ? formatCurrency(item.product.preco) : '—',
+      item.newPrice === null ? '—' : formatCurrency(item.newPrice),
+      item.result,
+    ];
+
+    values.forEach((value) => {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    priceListPreviewRows.appendChild(row);
+  });
+};
+
+const loadPriceListPreviewRows = async () => {
+  if (!window.PriceListOcr?.parsePriceListText || !window.PriceListOcr?.resolvePriceListRows) {
+    throw new Error('O interpretador da lista não foi carregado. Atualize a página e tente novamente.');
+  }
+
+  const parsedRows = window.PriceListOcr.parsePriceListText(priceListOcrText.value);
+  if (!parsedRows.length) {
+    throw new Error('Nenhuma linha com código ou preço foi reconhecida. Revise o texto extraído.');
+  }
+
+  const queryRows = parsedRows.filter((row) => !row.issue);
+  const products = await fetchProductsByOcrIdentifiers(queryRows);
+  return window.PriceListOcr.resolvePriceListRows(parsedRows, products);
+};
+
 const showLogin = () => {
   accessToken = null;
   refreshToken = null;
@@ -178,8 +302,12 @@ const showLogin = () => {
   loginPanel.hidden = false;
   loginForm.reset();
   importForm.reset();
+  priceListPhotoForm.reset();
+  priceListOcrText.value = '';
+  clearPriceListPreview();
   clearImportPreview();
   setAdminStatus(importStatus, '');
+  setAdminStatus(priceListOcrStatus, '');
   signedInAs.textContent = '';
 };
 
@@ -514,6 +642,159 @@ confirmImportButton.addEventListener('click', async () => {
     confirmImportButton.disabled = !pendingImport?.length;
     prepareImportButton.disabled = false;
     importFileInput.disabled = false;
+  }
+});
+
+priceListPhotoInput.addEventListener('change', () => {
+  clearPriceListPreview();
+  priceListOcrText.value = '';
+  setAdminStatus(priceListOcrStatus, '');
+});
+
+priceListOcrText.addEventListener('input', () => {
+  clearPriceListPreview();
+  setAdminStatus(priceListOcrStatus, 'Texto alterado. Interprete novamente antes de atualizar.');
+});
+
+priceListPhotoForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearPriceListPreview();
+
+  const image = priceListPhotoInput.files?.[0];
+  if (!image) {
+    setAdminStatus(priceListOcrStatus, 'Selecione ou fotografe uma lista.', true);
+    return;
+  }
+  if (!image.type.startsWith('image/')) {
+    setAdminStatus(priceListOcrStatus, 'Selecione um arquivo de imagem.', true);
+    return;
+  }
+  if (image.size > 20 * 1024 * 1024) {
+    setAdminStatus(priceListOcrStatus, 'A imagem deve ter no máximo 20 MB.', true);
+    return;
+  }
+
+  recognizePriceListButton.disabled = true;
+  priceListPhotoInput.disabled = true;
+  setAdminStatus(priceListOcrStatus, 'Carregando o reconhecimento de texto...');
+  let worker = null;
+
+  try {
+    const tesseract = await loadTesseract();
+    worker = await tesseract.createWorker('por', 1, {
+      logger: (message) => {
+        if (message.status === 'recognizing text') {
+          setAdminStatus(
+            priceListOcrStatus,
+            `Lendo a lista: ${Math.round((message.progress || 0) * 100)}%.`
+          );
+        } else if (message.status === 'loading language traineddata') {
+          setAdminStatus(priceListOcrStatus, 'Baixando o modelo de português para OCR...');
+        }
+      },
+    });
+
+    const result = await worker.recognize(image);
+    const recognizedText = result.data.text.trim();
+    if (!recognizedText) {
+      throw new Error('Nenhum texto foi reconhecido. Tente uma foto mais nítida e bem iluminada.');
+    }
+
+    priceListOcrText.value = recognizedText;
+    setAdminStatus(
+      priceListOcrStatus,
+      'Leitura concluída. Revise o texto reconhecido e interprete a lista antes de gravar.'
+    );
+  } catch (error) {
+    setAdminStatus(priceListOcrStatus, `Não foi possível reconhecer a foto: ${error.message}`, true);
+    console.error('Erro ao reconhecer a lista pela câmera:', error);
+  } finally {
+    if (worker) {
+      try {
+        await worker.terminate();
+      } catch (error) {
+        setAdminStatus(priceListOcrStatus, `Não foi possível encerrar o OCR: ${error.message}`, true);
+        console.error('Erro ao encerrar o OCR:', error);
+      }
+    }
+    recognizePriceListButton.disabled = false;
+    priceListPhotoInput.disabled = false;
+  }
+});
+
+interpretPriceListButton.addEventListener('click', async () => {
+  clearPriceListPreview();
+  interpretPriceListButton.disabled = true;
+  setAdminStatus(priceListOcrStatus, 'Interpretando linhas e conferindo os códigos no banco...');
+
+  try {
+    const rows = await loadPriceListPreviewRows();
+    pendingPriceUpdates = rows.filter((row) => row.eligible);
+    renderPriceListPreview(rows);
+    priceListSummary.textContent =
+      `${rows.length} linhas analisadas; ${pendingPriceUpdates.length} preços prontos para atualização. ` +
+      'Linhas não identificadas, ambíguas ou sem alteração não serão gravadas.';
+    priceListPreview.hidden = false;
+    confirmPriceListButton.disabled = pendingPriceUpdates.length === 0;
+    setAdminStatus(priceListOcrStatus, 'Confira cada correspondência e preço antes de confirmar.');
+  } catch (error) {
+    clearPriceListPreview();
+    setAdminStatus(priceListOcrStatus, `Não foi possível interpretar a lista: ${error.message}`, true);
+    console.error('Erro ao interpretar a lista de preços:', error);
+  } finally {
+    interpretPriceListButton.disabled = false;
+  }
+});
+
+confirmPriceListButton.addEventListener('click', async () => {
+  if (!pendingPriceUpdates.length) {
+    setAdminStatus(priceListOcrStatus, 'Interprete a lista e confira os produtos antes de atualizar.', true);
+    return;
+  }
+
+  const products = pendingPriceUpdates.map(({ product, newPrice }) => ({
+    Nome: product.Nome,
+    codigo: product.codigo,
+    codigo_barras: product.codigo_barras || '',
+    preco: newPrice,
+  }));
+  confirmPriceListButton.disabled = true;
+  interpretPriceListButton.disabled = true;
+  recognizePriceListButton.disabled = true;
+  priceListPhotoInput.disabled = true;
+  setAdminStatus(priceListOcrStatus, `Atualizando ${products.length} preços...`);
+
+  try {
+    const endpoint = new URL(`${getConfig().url}/rest/v1/produtos`);
+    endpoint.searchParams.set('on_conflict', 'codigo');
+    await apiRequest(endpoint.pathname + endpoint.search, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(products),
+    });
+
+    clearPriceListPreview();
+    priceListPhotoForm.reset();
+    priceListOcrText.value = '';
+    setAdminStatus(priceListOcrStatus, `${products.length} preços atualizados com sucesso.`);
+    currentPage = 0;
+    await loadProducts();
+  } catch (error) {
+    const needsConstraint = error.message.toLowerCase().includes('on conflict')
+      || error.message.toLowerCase().includes('unique constraint');
+    setAdminStatus(
+      priceListOcrStatus,
+      needsConstraint
+        ? 'O banco precisa da restrição de código único. Execute supabase-constraints.sql no Supabase e tente novamente.'
+        : `Não foi possível atualizar os preços: ${error.message}`,
+      true
+    );
+    console.error('Erro ao atualizar preços pela lista:', error);
+  } finally {
+    confirmPriceListButton.disabled = !pendingPriceUpdates.length;
+    interpretPriceListButton.disabled = false;
+    recognizePriceListButton.disabled = false;
+    priceListPhotoInput.disabled = false;
   }
 });
 

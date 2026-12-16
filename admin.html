@@ -90,6 +90,52 @@
           </div>
         </section>
 
+        <section class="product-form" aria-labelledby="price-list-title">
+          <h3 id="price-list-title">Atualizar preços por foto</h3>
+          <p class="admin-muted">
+            Fotografe uma lista impressa com código interno numérico ou código de barras e um preço por linha.
+            O OCR é executado no navegador; na primeira utilização, requer internet para baixar a biblioteca e o
+            modelo de português. A imagem não é enviada ao Supabase. Apenas produtos identificados sem ambiguidade
+            serão atualizados; esta função não cria nem exclui produtos.
+          </p>
+          <form id="price-list-photo-form" class="admin-form">
+            <label for="price-list-photo">Foto da lista</label>
+            <input id="price-list-photo" name="photo" type="file" accept="image/*" capture="environment" required />
+            <button id="recognize-price-list-button" class="admin-button admin-button-secondary" type="submit">
+              Reconhecer foto
+            </button>
+          </form>
+          <p id="price-list-ocr-status" class="admin-status" aria-live="polite"></p>
+          <div class="admin-form price-list-text-editor">
+            <label for="price-list-ocr-text">Texto reconhecido (revise ou corrija antes de interpretar)</label>
+            <textarea id="price-list-ocr-text" rows="8" spellcheck="false"></textarea>
+            <button id="interpret-price-list-button" class="admin-button admin-button-secondary" type="button">
+              Interpretar e conferir no catálogo
+            </button>
+          </div>
+          <div id="price-list-preview" class="price-list-preview" hidden>
+            <p id="price-list-summary" class="admin-muted"></p>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Linha reconhecida</th>
+                    <th scope="col">Código/barcode</th>
+                    <th scope="col">Produto no banco</th>
+                    <th scope="col">Preço atual</th>
+                    <th scope="col">Preço da lista</th>
+                    <th scope="col">Resultado</th>
+                  </tr>
+                </thead>
+                <tbody id="price-list-preview-rows"></tbody>
+              </table>
+            </div>
+            <button id="confirm-price-list-button" class="admin-button" type="button" disabled>
+              Confirmar atualização de preços
+            </button>
+          </div>
+        </section>
+
         <section class="admin-list" aria-labelledby="list-title">
           <h3 id="list-title">Produtos cadastrados</h3>
           <form id="search-form" class="admin-search">
@@ -139,6 +185,7 @@
 
     <script src="supabase-config.js"></script>
     <script src="pwa.js"></script>
+    <script src="price-list-ocr.js"></script>
     <script src="admin.js"></script>
   </body>
 </html>

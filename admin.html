@@ -68,6 +68,28 @@
           <p id="product-status" class="admin-status" aria-live="polite"></p>
         </form>
 
+        <section class="product-form" aria-labelledby="import-title">
+          <h3 id="import-title">Importar produtos e preços</h3>
+          <p class="admin-muted">
+            Selecione um JSON no formato de produtos.json. Os produtos são criados ou atualizados pelo código;
+            os que não estiverem no arquivo permanecem inalterados.
+          </p>
+          <form id="import-form" class="admin-form">
+            <label for="import-file">Arquivo JSON</label>
+            <input id="import-file" name="file" type="file" accept=".json,application/json" required />
+            <button id="prepare-import-button" class="admin-button admin-button-secondary" type="submit">
+              Validar arquivo
+            </button>
+          </form>
+          <p id="import-status" class="admin-status" aria-live="polite"></p>
+          <div id="import-preview" class="admin-import-preview" hidden>
+            <p id="import-summary" class="admin-muted"></p>
+            <button id="confirm-import-button" class="admin-button" type="button" disabled>
+              Importar produtos
+            </button>
+          </div>
+        </section>
+
         <section class="admin-list" aria-labelledby="list-title">
           <h3 id="list-title">Produtos cadastrados</h3>
           <form id="search-form" class="admin-search">

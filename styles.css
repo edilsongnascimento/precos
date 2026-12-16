@@ -46,7 +46,7 @@ h1 {
 
 .description {
   margin: 14px 0 0;
-  color: #687588;
+  color: #5f6b7b;
   font-size: 1.05rem;
 }
 
@@ -135,14 +135,14 @@ h1 {
 
 .search-hint {
   margin: 10px 0 0;
-  color: #788497;
+  color: #5f6b7b;
   font-size: 0.86rem;
 }
 
 .status {
   min-height: 1.25em;
   margin: 14px 0 0;
-  color: #687588;
+  color: #5f6b7b;
   font-size: 0.9rem;
 }
 
@@ -177,7 +177,7 @@ h1 {
 
 .identifiers {
   margin: 0;
-  color: #748094;
+  color: #5f6b7b;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
@@ -267,9 +267,42 @@ h1 {
 
 .scanner-status {
   margin: 14px 2px 2px;
-  color: #687588;
+  color: #5f6b7b;
   font-size: 0.92rem;
   line-height: 1.5;
+}
+
+.barcode-preview {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #d4dce8;
+  border-radius: 10px;
+  background: #f5f7fb;
+}
+
+.barcode-preview span {
+  display: block;
+  color: #5f6b7b;
+  font-size: 0.82rem;
+}
+
+.barcode-preview output {
+  display: block;
+  margin-top: 4px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.scanner-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.scanner-actions[hidden] {
+  display: none;
 }
 
 .site-footer {
@@ -277,7 +310,7 @@ h1 {
   justify-items: center;
   gap: 10px;
   padding: 0 16px 28px;
-  color: #788497;
+  color: #5f6b7b;
   font-size: 0.86rem;
   text-align: center;
 }
@@ -317,7 +350,7 @@ h1 {
 
 .install-status {
   margin: 0;
-  color: #788497;
+  color: #5f6b7b;
   font-size: 0.82rem;
 }
 
@@ -410,7 +443,7 @@ h1 {
 .admin-status {
   min-height: 1.3em;
   margin: 5px 0 0;
-  color: #687588;
+  color: #5f6b7b;
   font-size: 0.9rem;
 }
 
@@ -429,7 +462,7 @@ h1 {
 
 .admin-muted {
   margin: 6px 0 0;
-  color: #788497;
+  color: #5f6b7b;
   font-size: 0.88rem;
 }
 
@@ -439,6 +472,22 @@ h1 {
   border: 1px solid #e5eaf2;
   border-radius: 14px;
   background: #fbfcfe;
+}
+
+.admin-import-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.admin-import-preview[hidden] {
+  display: none;
+}
+
+.admin-import-preview .admin-muted {
+  margin: 0;
 }
 
 .product-form h3,

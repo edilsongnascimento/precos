@@ -75,6 +75,18 @@
       <p id="status-camera" class="scanner-status" aria-live="polite">
         Posicione o código de barras dentro da moldura.
       </p>
+      <p id="codigo-detectado" class="barcode-preview" aria-live="polite" hidden>
+        <span>Código reconhecido</span>
+        <output id="valor-codigo-detectado"></output>
+      </p>
+      <div id="acoes-camera" class="scanner-actions" hidden>
+        <button id="ler-novamente" class="admin-button admin-button-secondary" type="button">
+          Ler novamente
+        </button>
+        <button id="usar-codigo" class="admin-button" type="button" disabled>
+          Usar código
+        </button>
+      </div>
     </dialog>
 
     <script

@@ -14,6 +14,13 @@ const productPriceInput = document.querySelector('#product-price');
 const saveProductButton = document.querySelector('#save-product-button');
 const cancelEditButton = document.querySelector('#cancel-edit-button');
 const productStatus = document.querySelector('#product-status');
+const importForm = document.querySelector('#import-form');
+const importFileInput = document.querySelector('#import-file');
+const prepareImportButton = document.querySelector('#prepare-import-button');
+const importStatus = document.querySelector('#import-status');
+const importPreview = document.querySelector('#import-preview');
+const importSummary = document.querySelector('#import-summary');
+const confirmImportButton = document.querySelector('#confirm-import-button');
 const searchForm = document.querySelector('#search-form');
 const searchInput = document.querySelector('#product-search');
 const listStatus = document.querySelector('#list-status');
@@ -28,6 +35,7 @@ let refreshToken = null;
 let currentPage = 0;
 let currentSearch = '';
 let totalProducts = 0;
+let pendingImport = null;
 
 const getConfig = () => {
   const config = window.SUPABASE_CONFIG;
@@ -116,12 +124,62 @@ const setAdminStatus = (element, message, isError = false) => {
   element.classList.toggle('is-error', isError);
 };
 
+const clearImportPreview = () => {
+  pendingImport = null;
+  importPreview.hidden = true;
+  importSummary.textContent = '';
+  confirmImportButton.disabled = true;
+};
+
+const parseImportProducts = (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('O arquivo deve conter uma lista JSON com pelo menos um produto.');
+  }
+
+  const codes = new Set();
+  return rows.map((row, index) => {
+    const record = index + 1;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      throw new Error(`Registro ${record}: esperado um objeto de produto.`);
+    }
+
+    if (typeof row.codigo !== 'string' || !row.codigo.trim() || row.codigo.trim().length > 100) {
+      throw new Error(`Registro ${record}: informe um código de texto com até 100 caracteres.`);
+    }
+    if (typeof row.nome !== 'string' || !row.nome.trim() || row.nome.trim().length > 500) {
+      throw new Error(`Registro ${record}: informe um nome com até 500 caracteres.`);
+    }
+    if (typeof row.barcode !== 'string' || row.barcode.trim().length > 100) {
+      throw new Error(`Registro ${record}: o campo barcode deve ser um texto com até 100 caracteres.`);
+    }
+    if (typeof row.preco !== 'number' || !Number.isFinite(row.preco) || row.preco < 0) {
+      throw new Error(`Registro ${record}: o preço deve ser um número igual ou maior que zero.`);
+    }
+
+    const codigo = row.codigo.trim();
+    if (codes.has(codigo)) {
+      throw new Error(`Registro ${record}: o código ${codigo} aparece mais de uma vez no arquivo.`);
+    }
+    codes.add(codigo);
+
+    return {
+      Nome: row.nome.trim(),
+      codigo,
+      codigo_barras: row.barcode.trim(),
+      preco: row.preco,
+    };
+  });
+};
+
 const showLogin = () => {
   accessToken = null;
   refreshToken = null;
   adminPanel.hidden = true;
   loginPanel.hidden = false;
   loginForm.reset();
+  importForm.reset();
+  clearImportPreview();
+  setAdminStatus(importStatus, '');
   signedInAs.textContent = '';
 };
 
@@ -338,15 +396,21 @@ logoutButton.addEventListener('click', async () => {
 
 productForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  saveProductButton.disabled = true;
-  setAdminStatus(productStatus, 'Salvando produto...');
 
   const product = {
     Nome: productNameInput.value.trim(),
     codigo: productCodeInput.value.trim(),
     codigo_barras: productBarcodeInput.value.trim(),
-    preco: Number(productPriceInput.value),
+    preco: productPriceInput.value.trim() === '' ? Number.NaN : Number(productPriceInput.value),
   };
+
+  if (!product.Nome || !product.codigo || !Number.isFinite(product.preco) || product.preco < 0) {
+    setAdminStatus(productStatus, 'Informe nome, código e um preço válido igual ou maior que zero.', true);
+    return;
+  }
+
+  saveProductButton.disabled = true;
+  setAdminStatus(productStatus, 'Salvando produto...');
 
   try {
     const isEditing = Boolean(productIdInput.value);
@@ -374,6 +438,84 @@ productForm.addEventListener('submit', async (event) => {
 });
 
 cancelEditButton.addEventListener('click', resetProductForm);
+
+importFileInput.addEventListener('change', () => {
+  clearImportPreview();
+  setAdminStatus(importStatus, '');
+});
+
+importForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearImportPreview();
+
+  const file = importFileInput.files?.[0];
+  if (!file) {
+    setAdminStatus(importStatus, 'Selecione um arquivo JSON.', true);
+    return;
+  }
+
+  prepareImportButton.disabled = true;
+  setAdminStatus(importStatus, 'Validando arquivo...');
+
+  try {
+    const parsed = JSON.parse(await file.text());
+    pendingImport = parseImportProducts(parsed);
+    importSummary.textContent =
+      `${pendingImport.length} produtos válidos. A importação atualizará os códigos existentes e criará os novos; não excluirá produtos.`;
+    importPreview.hidden = false;
+    confirmImportButton.disabled = false;
+    setAdminStatus(importStatus, 'Arquivo validado. Confira o resumo antes de importar.');
+  } catch (error) {
+    clearImportPreview();
+    setAdminStatus(importStatus, `Não foi possível validar o arquivo: ${error.message}`, true);
+  } finally {
+    prepareImportButton.disabled = false;
+  }
+});
+
+confirmImportButton.addEventListener('click', async () => {
+  if (!pendingImport?.length) {
+    setAdminStatus(importStatus, 'Valide um arquivo antes de importar.', true);
+    return;
+  }
+
+  const products = pendingImport;
+  confirmImportButton.disabled = true;
+  prepareImportButton.disabled = true;
+  importFileInput.disabled = true;
+  setAdminStatus(importStatus, `Importando ${products.length} produtos...`);
+
+  try {
+    const endpoint = new URL(`${getConfig().url}/rest/v1/produtos`);
+    endpoint.searchParams.set('on_conflict', 'codigo');
+    await apiRequest(endpoint.pathname + endpoint.search, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(products),
+    });
+
+    clearImportPreview();
+    importForm.reset();
+    setAdminStatus(importStatus, `${products.length} produtos importados com sucesso.`);
+    currentPage = 0;
+    await loadProducts();
+  } catch (error) {
+    const needsConstraint = error.message.toLowerCase().includes('on conflict')
+      || error.message.toLowerCase().includes('unique constraint');
+    setAdminStatus(
+      importStatus,
+      needsConstraint
+        ? 'O banco precisa da restrição de código único. Execute supabase-constraints.sql no Supabase e tente novamente.'
+        : `Não foi possível importar os produtos: ${error.message}`,
+      true
+    );
+    console.error('Erro ao importar produtos:', error);
+  } finally {
+    confirmImportButton.disabled = !pendingImport?.length;
+    prepareImportButton.disabled = false;
+    importFileInput.disabled = false;
+  }
+});
 
 searchForm.addEventListener('submit', async (event) => {
   event.preventDefault();

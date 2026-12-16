@@ -5,7 +5,8 @@ Aplicativo estático para consultar produtos armazenados no Supabase por nome, c
 ## Configurar o Supabase
 
 1. No painel do projeto, abra **SQL Editor**, cole o conteúdo de [`supabase.sql`](./supabase.sql) e execute. O script usa a tabela existente `public.produtos` (`id`, `"Nome"`, `codigo`, `codigo_barras`, `preco`) e carrega o catálogo inicial. Produtos com código correspondente são atualizados; os que ainda não existem são inseridos. O script não altera políticas, permissões nem apaga linhas.
-2. Publique o site. A configuração do projeto e a chave publishable ficam em [`supabase-config.js`](./supabase-config.js).
+2. Execute [`supabase-constraints.sql`](./supabase-constraints.sql). Ele verifica nomes e códigos vazios ou longos demais, preços nulos ou negativos e códigos duplicados antes de criar restrições no banco. Se encontrar dados inválidos, a transação falha sem corrigir nem apagar registros; resolva os dados indicados e execute novamente. Códigos de barras não são únicos porque o catálogo inicial contém códigos compartilhados por mais de um produto.
+3. Publique o site. A configuração do projeto e a chave publishable ficam em [`supabase-config.js`](./supabase-config.js).
 
 A chave `sb_publishable_` é própria para uso no navegador. Não coloque chaves `secret` ou `service_role` nesse arquivo. As alterações feitas pelo site são autorizadas pelas políticas RLS do Supabase.
 
@@ -46,7 +47,24 @@ O link **Acessar painel administrativo** no rodapé abre [`admin.html`](./admin.
 
 O painel valida a permissão de administrador no banco. Mesmo que alguém abra a página sem autorização, as políticas RLS impedem alterações. A sessão fica apenas na memória da página e termina ao sair ou fechar a aba.
 
-A leitura pela câmera requer HTTPS (ou `localhost`) e permissão de acesso à câmera. Usa a API nativa do navegador quando disponível e carrega o leitor ZXing como alternativa; essa alternativa precisa de conexão à internet. Ao reconhecer o código, o leitor fecha e a busca é preenchida automaticamente. O ZXing é distribuído sob licença MIT: [@zxing/browser](https://github.com/zxing-js/browser).
+### Importar produtos e preços
+
+No painel, selecione **Validar arquivo** e escolha um JSON no mesmo formato de [`produtos.json`](./produtos.json), como neste exemplo:
+
+```json
+[
+  {
+    "codigo": "001245",
+    "nome": "Nome do produto",
+    "barcode": "7891234567890",
+    "preco": 25.90
+  }
+]
+```
+
+Depois de validar e conferir a prévia, confirme a importação. O campo `codigo` identifica o produto: códigos existentes têm nome, código de barras e preço atualizados; códigos novos são cadastrados. Produtos que não aparecem no arquivo permanecem no banco. O arquivo inteiro é enviado em uma única operação; se houver um erro, a operação é rejeitada sem aplicar parte da importação. A importação exige a restrição de código único criada por [`supabase-constraints.sql`](./supabase-constraints.sql).
+
+A leitura pela câmera requer HTTPS (ou `localhost`) e permissão de acesso à câmera. Usa a API nativa do navegador quando disponível e carrega o leitor ZXing como alternativa; essa alternativa precisa de conexão à internet. O leitor confirma que o mesmo código foi detectado de forma estável por pelo menos meio segundo e mostra o resultado para conferência. Toque em **Usar código** para pesquisar ou em **Ler novamente** para tentar outra vez. O ZXing é distribuído sob licença MIT: [@zxing/browser](https://github.com/zxing-js/browser).
 
 ## Publicar no GitHub Pages
 

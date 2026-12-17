@@ -1,5 +1,7 @@
 const createPricePattern = () => /(?:R\$\s*)?((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2}|\.\d{2}))/gi;
 
+const createReportPricePattern = () => /\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/g;
+
 const parsePriceAmount = (value) => {
   const normalized = value.includes(',')
     ? value.replace(/\./g, '').replace(',', '.')
@@ -7,9 +9,271 @@ const parsePriceAmount = (value) => {
   return Number(normalized);
 };
 
+const extractReportPrices = (text) => {
+  const prices = [];
+  let offset = 0;
+  const pricePattern = /\d{1,3}(?:[.,]\d{3})+[.,]\d{2}|\d+[.,]\d{2}/;
+
+  while (offset < text.length) {
+    const match = text.slice(offset).match(pricePattern);
+    if (!match) {
+      break;
+    }
+
+    const matchIndex = offset + match.index;
+    const rawValue = match[0];
+    const separators = rawValue.match(/[.,]/g) || [];
+    const hasRepeatedSeparator = separators.length > 1
+      && separators.every((separator) => separator === separators[0]);
+    const simpleValue = hasRepeatedSeparator
+      ? rawValue.match(/^\d+[.,]\d{2}/)?.[0]
+      : rawValue;
+    const selectedValue = simpleValue || rawValue;
+
+    prices.push(parsePriceAmount(selectedValue));
+    offset = matchIndex + selectedValue.length;
+  }
+
+  return prices;
+};
+
+const normalizeReportLine = (line) =>
+  line
+    .replace(/\u00a0/g, ' ')
+    .replace(/[|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const parseColumnFirstReportBlock = (block, section) => {
+  const sourceText = block.map(normalizeReportLine).filter(Boolean).join(' ').trim();
+  const codeMatch = sourceText.match(/(?<!\d)(\d{6})\s*-\s*/);
+  if (!codeMatch) {
+    return null;
+  }
+
+  const codeIndex = codeMatch.index + codeMatch[0].length;
+  const remainder = sourceText.slice(codeIndex).trim();
+  const barcodeMatch = remainder.match(/^(\d{8,14})\s*-\s*/);
+  const barcode = barcodeMatch?.[1] || '';
+  const productStart = barcodeMatch
+    ? codeIndex + barcodeMatch[0].length
+    : codeIndex;
+  const productText = sourceText.slice(productStart).trim();
+  const priceMatches = [...productText.matchAll(createReportPricePattern())];
+  const minimumMatch = priceMatches.at(-1);
+  if (!minimumMatch) {
+    return {
+      sourceText,
+      section,
+      identifiers: [codeMatch[1], ...(barcode ? [barcode] : [])],
+      code: codeMatch[1],
+      barcode,
+      name: '',
+      tableCode: '',
+      tableText: '',
+      unit: '',
+      changeDate: '',
+      changeTime: '',
+      oldOrCost: null,
+      newPrice: null,
+      minimum: null,
+      issue: 'missing_report_fields',
+    };
+  }
+
+  const name = productText.slice(0, minimumMatch.index).replace(/[-\s]+$/, '').trim();
+  const tableCodeMatch = sourceText.match(/(?<!\d)(\d{3})\s*-\s*GERAL\b/i);
+  const unitMatch = sourceText.match(/\bUN\b|\bSC\b/i);
+  const dateMatch = sourceText.match(/(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})/);
+  const sourcePrices = extractReportPrices(sourceText);
+  const hasColumnNinePrice = sourcePrices.length >= 3;
+
+  return {
+    sourceText,
+    section,
+    identifiers: [codeMatch[1], ...(barcode ? [barcode] : [])],
+    code: codeMatch[1],
+    barcode,
+    name,
+    tableCode: tableCodeMatch?.[1] || '',
+    tableText: tableCodeMatch ? `${tableCodeMatch[1]} - GERAL` : '',
+    unit: unitMatch?.[0] || '',
+    changeDate: dateMatch?.[1] || '',
+    changeTime: dateMatch?.[2] || '',
+    oldOrCost: hasColumnNinePrice ? sourcePrices[1] : null,
+    newPrice: hasColumnNinePrice ? sourcePrices[0] : null,
+    minimum: hasColumnNinePrice ? sourcePrices.at(-1) : null,
+    issue: hasColumnNinePrice ? null : 'missing_report_fields',
+  };
+};
+
+const parseReportBlock = (block, section) => {
+  const sourceText = block.map(normalizeReportLine).filter(Boolean).join(' ').trim();
+  const codeMatch = sourceText.match(/^(\d{6})\s*(?:-\s*)?/);
+  if (!codeMatch) {
+    return parseColumnFirstReportBlock(block, section);
+  }
+
+  let remainder = sourceText.slice(codeMatch[0].length).trim();
+  let barcode = '';
+  const barcodeMatch = remainder.match(/^(\d{8,14})\s*(?:-\s*)?/);
+  if (barcodeMatch) {
+    barcode = barcodeMatch[1];
+    remainder = remainder.slice(barcodeMatch[0].length).trim();
+  }
+
+  const generalMatch = remainder.match(/\bGERAL\b/i);
+  const unitMatch = remainder.match(/\bUN\b|(?<=\d)UN(?=[A-Z\s])/i);
+  const tableCodeCandidates = [];
+  if (generalMatch) {
+    const beforeGeneral = remainder.slice(0, generalMatch.index);
+    const dashBeforeGeneral = beforeGeneral.lastIndexOf('-');
+    const tableCodePrefix = dashBeforeGeneral >= 0
+      ? beforeGeneral.slice(0, dashBeforeGeneral)
+      : beforeGeneral;
+    tableCodeCandidates.push(
+      ...tableCodePrefix.matchAll(/(?<!\d)(\d{3})(?:\d*)?(?!\d)/g)
+    );
+  }
+
+  const tableCodeMatch = tableCodeCandidates.at(-1);
+  if (!tableCodeMatch) {
+    return {
+      sourceText,
+      section,
+      identifiers: [codeMatch[1], ...(barcode ? [barcode] : [])],
+      code: codeMatch[1],
+      barcode,
+      name: remainder.replace(/[-\s]+$/, ''),
+      tableCode: '',
+      tableText: '',
+      unit: '',
+      changeDate: '',
+      changeTime: '',
+      oldOrCost: null,
+      newPrice: null,
+      minimum: null,
+      issue: 'missing_report_fields',
+    };
+  }
+
+  const tableMarkerIndex = tableCodeMatch.index;
+  const nameWithoutTableCode = remainder
+    .slice(0, tableMarkerIndex)
+    .replace(/[-\s]+$/, '')
+    .trim();
+  const name = nameWithoutTableCode
+    .replace(/(?<!\d)\d{3}(?:\s+[A-Z0-9,.-]+)*$/i, '')
+    .replace(/[-\s]+$/, '')
+    .trim();
+  const tableText = unitMatch
+    ? remainder.slice(tableMarkerIndex, unitMatch.index).replace(/[-\s]+$/, '').trim()
+    : remainder.slice(tableMarkerIndex).trim();
+  const dateMatch = remainder.match(/(\d{2}\/\d{2}\/\d{4})[\s\S]*?(\d{2}:\d{2})/);
+  const dateIndex = dateMatch ? remainder.indexOf(dateMatch[0]) + dateMatch[0].length : -1;
+  const priceColumns = dateIndex >= 0
+    ? [...remainder.slice(dateIndex).matchAll(createReportPricePattern())]
+      .map((match) => parsePriceAmount(match[0]))
+    : [];
+  const reportPrices = priceColumns.length >= 3 ? priceColumns.slice(-3) : priceColumns;
+  const hasColumnNinePrice = reportPrices.length === 3;
+
+  return {
+    sourceText,
+    section,
+    identifiers: [codeMatch[1], ...(barcode ? [barcode] : [])],
+    code: codeMatch[1],
+    barcode,
+    name,
+    tableCode: tableCodeMatch[1],
+    tableText,
+    unit: unitMatch ? 'UN' : '',
+    changeDate: dateMatch?.[1] || '',
+    changeTime: dateMatch?.[2] || '',
+    oldOrCost: hasColumnNinePrice ? reportPrices[0] : null,
+    newPrice: hasColumnNinePrice ? reportPrices[1] : null,
+    minimum: hasColumnNinePrice ? reportPrices[2] : null,
+    issue: hasColumnNinePrice ? null : 'missing_report_fields',
+  };
+};
+
+const parseReportText = (text) => {
+  const lines = text.split(/\r\n?|\n/);
+  const rows = [];
+  let section = null;
+  let block = [];
+
+  const flushBlock = () => {
+    if (!block.length || !section) {
+      block = [];
+      return;
+    }
+    const row = parseReportBlock(block, section);
+    if (row) {
+      rows.push(row);
+    }
+    block = [];
+  };
+
+  lines.forEach((rawLine) => {
+    const line = normalizeReportLine(rawLine);
+    const upperLine = line.toUpperCase();
+
+    if (/PRE.{0,2}OS DE VENDA\s*-\s*ALTERADOS/.test(upperLine)) {
+      flushBlock();
+      section = 'alterados';
+      return;
+    }
+    if (upperLine.includes('PRODUTOS NOVOS')) {
+      flushBlock();
+      section = 'novos';
+      return;
+    }
+    if (
+      section &&
+      (
+        upperLine.startsWith('TOTAL REGS') ||
+        upperLine.startsWith('TOTAL') ||
+        upperLine.startsWith('PARÂMETROS') ||
+        upperLine.startsWith('PÁGINA') ||
+        upperLine.startsWith('CH SISTEMAS') ||
+        upperLine.startsWith('CHERP')
+      )
+    ) {
+      flushBlock();
+      section = null;
+      return;
+    }
+
+    if (!section) {
+      return;
+    }
+
+    if (/(?<!\d)\d{6}\s*-\s*/.test(line)) {
+      flushBlock();
+      block.push(line);
+      return;
+    }
+
+    if (block.length) {
+      block.push(line);
+    }
+  });
+
+  flushBlock();
+  return rows;
+};
+
 const parsePriceListText = (text) => {
   if (typeof text !== 'string') {
     throw new TypeError('O texto reconhecido deve ser uma string.');
+  }
+
+  if (
+    /PRE.{0,2}OS DE VENDA\s*-\s*ALTERADOS/i.test(text) ||
+    text.toUpperCase().includes('PRODUTOS NOVOS')
+  ) {
+    return parseReportText(text);
   }
 
   return text.split(/\r\n?|\n/).flatMap((sourceLine, index) => {
@@ -64,6 +328,10 @@ const resolvePriceListRows = (parsedRows, products) => {
     }
     if (row.issue === 'missing_identifier') {
       row.result = 'Código ou código de barras não reconhecido.';
+      return;
+    }
+    if (row.issue === 'missing_report_fields') {
+      row.result = 'Campos do relatório incompletos; revise a linha.';
       return;
     }
 
@@ -130,7 +398,11 @@ const resolvePriceListRows = (parsedRows, products) => {
   return rows;
 };
 
-const priceListOcr = Object.freeze({ parsePriceListText, resolvePriceListRows });
+const priceListOcr = Object.freeze({
+  parsePriceListText,
+  parseReportText,
+  resolvePriceListRows,
+});
 
 if (typeof window !== 'undefined') {
   window.PriceListOcr = priceListOcr;

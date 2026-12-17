@@ -93,7 +93,8 @@
         <section class="product-form" aria-labelledby="price-list-title">
           <h3 id="price-list-title">Atualizar preços por foto</h3>
           <p class="admin-muted">
-            Fotografe uma lista impressa com código interno numérico ou código de barras e um preço por linha.
+            Fotografe o relatório de preços. O sistema usa apenas a 1ª coluna (código), a 2ª (código de barras),
+            a 3ª (produto) e a 9ª (preço a atualizar). As demais colunas são ignoradas.
             O OCR é executado no navegador; na primeira utilização, requer internet para baixar a biblioteca e o
             modelo de português. A imagem não é enviada ao Supabase. Apenas produtos identificados sem ambiguidade
             serão atualizados; esta função não cria nem exclui produtos.

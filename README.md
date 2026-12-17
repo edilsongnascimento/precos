@@ -66,7 +66,7 @@ Depois de validar e conferir a prévia, confirme a importação. O campo `codigo
 
 ### Atualizar preços por foto
 
-No painel administrativo, use **Atualizar preços por foto** para fotografar ou selecionar uma imagem de uma lista impressa. Para obter uma associação confiável, a lista deve ter um código interno numérico ou código de barras e um único preço por linha. O OCR em português é executado no navegador; na primeira utilização, o navegador baixa a biblioteca e o modelo de idioma. A imagem não é enviada ao Supabase. O reconhecimento usa [Tesseract.js](https://github.com/naptha/tesseract.js), sob licença Apache 2.0.
+No painel administrativo, use **Atualizar preços por foto** para fotografar ou selecionar uma imagem do relatório de preços. O interpretador usa apenas a 1ª coluna (código), a 2ª (código de barras), a 3ª (produto) e a 9ª (preço a atualizar); as demais colunas são ignoradas. O OCR em português é executado no navegador; na primeira utilização, o navegador baixa a biblioteca e o modelo de idioma. A imagem não é enviada ao Supabase. O reconhecimento usa [Tesseract.js](https://github.com/naptha/tesseract.js), sob licença Apache 2.0.
 
 Revise o texto reconhecido, interprete a lista e confira a prévia. Somente produtos encontrados sem ambiguidade pelo código ou código de barras podem ser atualizados; códigos de barras associados a vários produtos e linhas com múltiplos preços são bloqueados. Linhas repetidas com o mesmo preço são unificadas. A ação final atualiza preços existentes e não cria nem exclui produtos. Para imagens nítidas, use boa iluminação e enquadre a lista inteira; confira os valores antes de confirmar.
 

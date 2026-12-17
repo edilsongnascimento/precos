@@ -99,6 +99,14 @@
             modelo de português. A imagem não é enviada ao Supabase. Apenas produtos identificados sem ambiguidade
             serão atualizados; esta função não cria nem exclui produtos.
           </p>
+          <form id="price-list-pdf-form" class="admin-form">
+            <label for="price-list-pdf">Arquivo PDF original</label>
+            <input id="price-list-pdf" name="pdf" type="file" accept=".pdf,application/pdf" required />
+            <button id="extract-price-list-pdf-button" class="admin-button" type="submit">
+              Extrair dados do PDF
+            </button>
+          </form>
+          <p id="price-list-pdf-status" class="admin-status" aria-live="polite"></p>
           <form id="price-list-photo-form" class="admin-form">
             <label for="price-list-photo">Foto da lista</label>
             <input id="price-list-photo" name="photo" type="file" accept="image/*" capture="environment" required />
@@ -108,7 +116,7 @@
           </form>
           <p id="price-list-ocr-status" class="admin-status" aria-live="polite"></p>
           <div class="admin-form price-list-text-editor">
-            <label for="price-list-ocr-text">Texto reconhecido (revise ou corrija antes de interpretar)</label>
+            <label for="price-list-ocr-text">Texto extraído (revise ou corrija antes de interpretar)</label>
             <textarea id="price-list-ocr-text" rows="8" spellcheck="false"></textarea>
             <button id="interpret-price-list-button" class="admin-button admin-button-secondary" type="button">
               Interpretar e conferir no catálogo

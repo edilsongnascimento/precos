@@ -21,6 +21,10 @@ const importStatus = document.querySelector('#import-status');
 const importPreview = document.querySelector('#import-preview');
 const importSummary = document.querySelector('#import-summary');
 const confirmImportButton = document.querySelector('#confirm-import-button');
+const priceListPdfForm = document.querySelector('#price-list-pdf-form');
+const priceListPdfInput = document.querySelector('#price-list-pdf');
+const extractPriceListPdfButton = document.querySelector('#extract-price-list-pdf-button');
+const priceListPdfStatus = document.querySelector('#price-list-pdf-status');
 const priceListPhotoForm = document.querySelector('#price-list-photo-form');
 const priceListPhotoInput = document.querySelector('#price-list-photo');
 const recognizePriceListButton = document.querySelector('#recognize-price-list-button');
@@ -48,6 +52,7 @@ let totalProducts = 0;
 let pendingImport = null;
 let pendingPriceUpdates = [];
 let tesseractLibraryPromise = null;
+let pdfLibraryPromise = null;
 
 const getConfig = () => {
   const config = window.SUPABASE_CONFIG;
@@ -223,6 +228,72 @@ const loadTesseract = () => {
   return tesseractLibraryPromise;
 };
 
+const loadPdfJs = () => {
+  if (window.pdfjsLib?.getDocument) {
+    return Promise.resolve(window.pdfjsLib);
+  }
+
+  if (!pdfLibraryPromise) {
+    pdfLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js';
+      script.integrity = 'sha384-OemFRmhjDZwhIKuUld0HJozkF2YErsgDaCL41trxGQZt4/WgnopJQqQl2DvDZ07Z';
+      script.crossOrigin = 'anonymous';
+      script.referrerPolicy = 'no-referrer';
+      script.onload = () => {
+        if (!window.pdfjsLib?.getDocument) {
+          pdfLibraryPromise = null;
+          reject(new Error('A biblioteca de leitura de PDF não foi carregada corretamente.'));
+          return;
+        }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js';
+        resolve(window.pdfjsLib);
+      };
+      script.onerror = () => {
+        script.remove();
+        pdfLibraryPromise = null;
+        reject(new Error('Não foi possível carregar o leitor de PDF. Verifique a conexão e tente novamente.'));
+      };
+      document.head.append(script);
+    });
+  }
+
+  return pdfLibraryPromise;
+};
+
+const extractPdfText = async (file) => {
+  const pdfjs = await loadPdfJs();
+  const documentData = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjs.getDocument({ data: documentData }).promise;
+  const pages = [];
+
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+    const page = await pdf.getPage(pageNumber);
+    const content = await page.getTextContent();
+    const pageLines = [];
+    let currentLine = '';
+
+    content.items.forEach((item) => {
+      if (item.str) {
+        currentLine += `${currentLine ? ' ' : ''}${item.str}`;
+      }
+
+      if (item.hasEOL) {
+        pageLines.push(currentLine.trim());
+        currentLine = '';
+      }
+    });
+
+    if (currentLine.trim()) {
+      pageLines.push(currentLine.trim());
+    }
+    pages.push(pageLines.join('\n'));
+  }
+
+  return pages.join('\n');
+};
+
 const fetchProductsByOcrIdentifiers = async (rows) => {
   const identifiers = [...new Set(
     rows.flatMap((row) => row.identifiers)
@@ -302,11 +373,13 @@ const showLogin = () => {
   loginPanel.hidden = false;
   loginForm.reset();
   importForm.reset();
+  priceListPdfForm.reset();
   priceListPhotoForm.reset();
   priceListOcrText.value = '';
   clearPriceListPreview();
   clearImportPreview();
   setAdminStatus(importStatus, '');
+  setAdminStatus(priceListPdfStatus, '');
   setAdminStatus(priceListOcrStatus, '');
   signedInAs.textContent = '';
 };
@@ -649,6 +722,53 @@ priceListPhotoInput.addEventListener('change', () => {
   clearPriceListPreview();
   priceListOcrText.value = '';
   setAdminStatus(priceListOcrStatus, '');
+});
+
+priceListPdfInput.addEventListener('change', () => {
+  clearPriceListPreview();
+  setAdminStatus(priceListPdfStatus, '');
+});
+
+priceListPdfForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearPriceListPreview();
+
+  const file = priceListPdfInput.files?.[0];
+  if (!file) {
+    setAdminStatus(priceListPdfStatus, 'Selecione um arquivo PDF.', true);
+    return;
+  }
+  if (file.type && file.type !== 'application/pdf') {
+    setAdminStatus(priceListPdfStatus, 'Selecione um arquivo PDF válido.', true);
+    return;
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    setAdminStatus(priceListPdfStatus, 'O PDF deve ter no máximo 20 MB.', true);
+    return;
+  }
+
+  extractPriceListPdfButton.disabled = true;
+  priceListPdfInput.disabled = true;
+  setAdminStatus(priceListPdfStatus, 'Carregando o leitor de PDF...');
+
+  try {
+    const extractedText = await extractPdfText(file);
+    if (!extractedText.trim()) {
+      throw new Error('O PDF não contém texto selecionável. Use o fluxo por foto para um PDF escaneado.');
+    }
+
+    priceListOcrText.value = extractedText.trim();
+    setAdminStatus(
+      priceListPdfStatus,
+      'PDF extraído. Revise o texto e clique em Interpretar e conferir no catálogo.'
+    );
+  } catch (error) {
+    setAdminStatus(priceListPdfStatus, `Não foi possível extrair o PDF: ${error.message}`, true);
+    console.error('Erro ao extrair texto do PDF:', error);
+  } finally {
+    extractPriceListPdfButton.disabled = false;
+    priceListPdfInput.disabled = false;
+  }
 });
 
 priceListOcrText.addEventListener('input', () => {
